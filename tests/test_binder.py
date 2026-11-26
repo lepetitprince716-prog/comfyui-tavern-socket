@@ -173,6 +173,39 @@ class TestBinderAndTopology(unittest.TestCase):
         with self.assertRaises(BindError):
             bind_workflow(flux_graph, prompt="x", extra_loras=[{"name": "missing.safetensors"}], available_loras=set())
 
+    def test_model_override_and_bundled_presets_all_bind_cleanly(self) -> None:
+        sdxl = {
+            "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "old.safetensors"}},
+            "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "old", "clip": ["1", 1]}},
+            "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "neg", "clip": ["1", 1]}},
+            "4": {"class_type": "EmptyLatentImage", "inputs": {"width": 832, "height": 1216, "batch_size": 1}},
+            "5": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0], "seed": 1}},
+        }
+        swapped = bind_workflow(
+            sdxl,
+            prompt="1girl",
+            model_override="ckpt:Illustrious\\anime\\hassaku.safetensors",
+            available_models={"Illustrious\\anime\\hassaku.safetensors", "ckpt:Illustrious\\anime\\hassaku.safetensors"},
+        )
+        self.assertEqual(swapped["1"]["inputs"]["ckpt_name"], "Illustrious\\anime\\hassaku.safetensors")
+
+        with self.assertRaises(BindError):
+            bind_workflow(sdxl, prompt="1girl", model_override="unet:anima.safetensors")
+        with self.assertRaises(BindError):
+            bind_workflow(sdxl, prompt="1girl", model_override="ckpt:missing.safetensors", available_models={"other.safetensors"})
+
+        presets_dir = ROOT / "presets"
+        if presets_dir.is_dir():
+            import json as _json
+            json_files = sorted(presets_dir.glob("*.json"))
+            self.assertGreaterEqual(len(json_files), 8)
+            for p in json_files:
+                raw = _json.loads(p.read_text(encoding="utf-8"))
+                prefix_f = p.with_suffix(".prefix.txt")
+                pref = prefix_f.read_text(encoding="utf-8").strip() if prefix_f.is_file() else ""
+                bound = bind_workflow(raw, prompt="1girl, solo, silver hair", negative_prompt="lowres, child", seed=123, preset_prefix=pref)
+                self.assertTrue(bound, f"Failed binding preset {p.name}")
+
 
 if __name__ == "__main__":
     unittest.main()

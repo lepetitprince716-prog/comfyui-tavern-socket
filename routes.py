@@ -25,39 +25,36 @@ def _decode_and_sanitize_png(b64_str: str, min_side: int = 64) -> tuple[bytes, s
         with Image.open(io.BytesIO(raw_bytes)) as img:
             w, h = img.size
             if w < min_side or h < min_side or w > 4096 or h > 4096 or (w * h) > MAX_PIXELS: raise BindError(f"图片尺寸不在安全范围内（{w}x{h}）")
-            clean, buf = img.convert("RGBA" if "A" in img.getbands() else "RGB"), io.BytesIO()
-            clean.save(buf, format="PNG")
+            clean, buf = img.convert("RGBA" if "A" in img.getbands() else "RGB"), io.BytesIO(); clean.save(buf, format="PNG")
             return buf.getvalue(), hashlib.sha256(f"{clean.mode}:{w}x{h}:".encode() + clean.tobytes()).hexdigest()[:8]
     except BindError: raise
     except Exception as exc: raise BindError("图片解码校验失败") from exc
 
 def _atomic_write_bytes(dest: Path, data: bytes) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.parent / f"{dest.name}.{secrets.token_hex(4)}.tmp"
+    dest.parent.mkdir(parents=True, exist_ok=True); tmp = dest.parent / f"{dest.name}.{secrets.token_hex(4)}.tmp"
     with open(tmp, "wb") as fh: fh.write(data); fh.flush(); os.fsync(fh.fileno())
     os.replace(tmp, dest)
 
 class TavernSocketState:
-    def __init__(self, loopback_url: str | Callable[[], str], input_dir: Path, user_dir: Path, get_loras: Callable[[], list[str]], get_vaes: Callable[[], list[str]], lora_roots: Callable[[], list[Path]] | None = None) -> None:
+    def __init__(self, loopback_url: str | Callable[[], str], input_dir: Path, user_dir: Path, get_loras: Callable[[], list[str]], get_vaes: Callable[[], list[str]], lora_roots: Callable[[], list[Path]] | None = None, get_models: Callable[[], list[str]] | None = None, bundled_dir: Path | None = None) -> None:
         self._loopback, self.input_dir, self.state_dir = loopback_url, input_dir, user_dir / "tavern_socket"
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.get_loras, self.get_vaes, self.lora_roots = get_loras, get_vaes, (lora_roots or (lambda: []))
+        self.get_models, self.bundled_dir = (get_models or (lambda: [])), (bundled_dir or (Path(__file__).resolve().parent / "presets"))
         self.token, self.submitted_ids, self.pin_records = self._load_token(), deque(maxlen=256), OrderedDict()
         self.sha_locks, self.trigger_cache = {}, {}
     @property
-    def loopback_url(self) -> str:
-        return (self._loopback() if callable(self._loopback) else self._loopback).rstrip("/")
+    def loopback_url(self) -> str: return (self._loopback() if callable(self._loopback) else self._loopback).rstrip("/")
     def _load_token(self) -> str:
         if env_tok := os.environ.get("TAVERN_SOCKET_TOKEN", "").strip(): return env_tok
-        tok_file = self.state_dir / "token.txt"
-        if tok_file.is_file() and (saved := tok_file.read_text(encoding="utf-8").strip()): return saved
-        fresh = secrets.token_urlsafe(12)
-        _atomic_write_bytes(tok_file, f"{fresh}\n".encode("utf-8")); return fresh
+        if (tok_file := self.state_dir / "token.txt").is_file() and (saved := tok_file.read_text(encoding="utf-8").strip()): return saved
+        fresh = secrets.token_urlsafe(12); _atomic_write_bytes(tok_file, f"{fresh}\n".encode("utf-8")); return fresh
+    def _list_valid_presets(self, d: Path) -> list[str]:
+        return sorted(p.name for p in d.iterdir() if p.is_file() and p.suffix.lower() in {".png", ".json"}) if d.is_dir() else []
     def list_presets(self) -> list[str]:
-        pdir = self.input_dir / "tavern_presets"
-        return [LIVE_PRESET, *(sorted(p.name for p in pdir.iterdir() if p.is_file() and p.suffix.lower() in {".png", ".json"}) if pdir.is_dir() else [])]
+        return [LIVE_PRESET, *(self._list_valid_presets(self.input_dir / "tavern_presets") or self._list_valid_presets(self.bundled_dir))]
     def load_preset_file(self, name: str) -> tuple[dict[str, Any], str] | None:
-        if not name or "/" in name or "\\" in name or ".." in name or name == LIVE_PRESET or not (target := self.input_dir / "tavern_presets" / name).is_file(): return None
+        if not name or "/" in name or "\\" in name or ".." in name or name == LIVE_PRESET or (target := next((d / name for d in (self.input_dir / "tavern_presets", self.bundled_dir) if (d / name).is_file()), None)) is None: return None
         prefix = target.with_suffix(".prefix.txt").read_text(encoding="utf-8").strip() if target.with_suffix(".prefix.txt").is_file() else ""
         if target.suffix.lower() == ".json": return json.loads(target.read_text(encoding="utf-8")), prefix
         with Image.open(target) as img:
@@ -75,10 +72,9 @@ class TavernSocketState:
                     if self.trigger_cache.get(str(cand), (-1.0, ""))[0] == mtime: return self.trigger_cache[str(cand)][1]
                     try:
                         meta = json.loads(cand.read_text(encoding="utf-8", errors="replace"))
-                        words = meta.get("trainedWords") or meta.get("activation text") or []
-                        words = [w.strip() for w in words.split(",")] if isinstance(words, str) else words
-                        self.trigger_cache[str(cand)] = (mtime, ",".join(str(w).strip() for w in words[:8] if str(w).strip()))
-                        return self.trigger_cache[str(cand)][1]
+                        wraw = meta.get("trainedWords") or meta.get("activation text") or []
+                        words = [w.strip() for w in wraw.split(",")] if isinstance(wraw, str) else wraw
+                        self.trigger_cache[str(cand)] = (mtime, ",".join(str(w).strip() for w in words[:8] if str(w).strip())); return self.trigger_cache[str(cand)][1]
                     except Exception: return ""
         return ""
 
@@ -115,7 +111,9 @@ async def _prepare_bound_graph(state: TavernSocketState, session: aiohttp.Client
     if not avatar_rel and sha8 and avatar_png is not None:
         await asyncio.to_thread(_atomic_write_bytes, state.input_dir / "tavern_chars" / sha8 / "avatar.png", avatar_png); avatar_rel = f"tavern_chars/{sha8}/avatar.png"
     avail = {rel for rel in state.get_loras() if os.path.splitext(rel)[1].lower() in VALID_LORA_EXTS}
-    return bind_workflow(base_graph, str(ins.get("prompt", "")), str(ins.get("negative_prompt", "")), int(ins["seed"]) if isinstance(ins.get("seed"), (int, float)) else None, int(ins["width"]) if isinstance(ins.get("width"), (int, float)) else None, int(ins["height"]) if isinstance(ins.get("height"), (int, float)) else None, str(ins.get("resolution_mode", "preset")), str(ins.get("prompt_mode", "append_after_prefix")), prefix, avatar_rel, ins.get("extra_loras"), avail, str(ins.get("lora_clip_mode", "auto")))
+    raw_m = state.get_models()
+    avail_m = {x.split("|", 1)[0] for x in raw_m} | {f"{x.split('|', 1)[1]}:{x.split('|', 1)[0]}" for x in raw_m if "|" in x} if raw_m else None
+    return bind_workflow(base_graph, str(ins.get("prompt", "")), str(ins.get("negative_prompt", "")), int(ins["seed"]) if isinstance(ins.get("seed"), (int, float)) else None, int(ins["width"]) if isinstance(ins.get("width"), (int, float)) else None, int(ins["height"]) if isinstance(ins.get("height"), (int, float)) else None, str(ins.get("resolution_mode", "preset")), str(ins.get("prompt_mode", "append_after_prefix")), prefix, avatar_rel, ins.get("extra_loras"), avail, str(ins.get("lora_clip_mode", "auto")), str(ins.get("model_override", "")), avail_m)
 
 def create_tavern_handler(state: TavernSocketState) -> Callable[[web.Request], Any]:
     async def handle(request: web.Request) -> web.StreamResponse:
@@ -129,8 +127,8 @@ def create_tavern_handler(state: TavernSocketState) -> Callable[[web.Request], A
             return web.Response(text=f"{hint}\nWorkflow: assets/00_TavernSocket.json\n", content_type="text/plain")
         if method == "GET" and subpath == "/object_info":
             return web.json_response({"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [state.list_presets()]}}}, "UNETLoader": {"input": {"required": {"unet_name": [[]]}}}, "KSampler": {"input": {"required": {"sampler_name": [["(preset_default)"]], "scheduler": [["(preset_default)"]]}}}, "VAELoader": {"input": {"required": {"vae_name": [state.get_vaes() or ["default"]]}}}})
-        if method == "GET" and subpath == "/loras/object_info":
-            return web.json_response({"VAELoader": {"input": {"required": {"vae_name": [state.format_lora_catalog()]}}}})
+        if method == "GET" and subpath == "/loras/object_info": return web.json_response({"VAELoader": {"input": {"required": {"vae_name": [state.format_lora_catalog()]}}}})
+        if method == "GET" and subpath == "/models/object_info": return web.json_response({"VAELoader": {"input": {"required": {"vae_name": [state.get_models()]}}}})
         async with aiohttp.ClientSession() as session:
             if method == "GET" and subpath == "/system_stats": return await _proxy_get(session, f"{state.loopback_url}/system_stats")
             if method == "GET" and subpath.startswith("/history/"):
@@ -158,7 +156,7 @@ def create_tavern_handler(state: TavernSocketState) -> Callable[[web.Request], A
                         async with state.sha_locks.setdefault(sha8, asyncio.Lock()): await asyncio.to_thread(_atomic_write_bytes, state.input_dir / "tavern_chars" / sha8 / "ref.png", png_bytes)
                         pin_id = f"tavern-pin-{uuid.uuid4().hex[:12]}"
                         state.pin_records[pin_id] = {"status": {"status_str": "success", "completed": True, "messages": []}, "outputs": {"1": {"images": [{"filename": "ref.png", "subfolder": f"tavern_chars/{sha8}", "type": "input"}]}}}
-                        while len(state.pin_records) > 64: state.pin_records.popitem(last=False)
+                        if len(state.pin_records) > 64: state.pin_records.popitem(last=False)
                         return web.json_response({"prompt_id": pin_id, "number": 0, "node_errors": {}})
                     bound = await _prepare_bound_graph(state, session, wf)
                 except BindError as exc: return web.Response(status=400, text=str(exc))
@@ -171,7 +169,8 @@ def create_tavern_handler(state: TavernSocketState) -> Callable[[web.Request], A
 
 def register_tavern_routes(prompt_server: Any) -> TavernSocketState:
     import folder_paths  # type: ignore[import-not-found]
-    state = TavernSocketState(lambda: f"http://127.0.0.1:{getattr(prompt_server, 'port', None) or 8188}", Path(folder_paths.get_input_directory()), Path(folder_paths.get_user_directory()), lambda: list(folder_paths.get_filename_list("loras")), lambda: list(folder_paths.get_filename_list("vae")), lambda: [Path(p) for p in folder_paths.get_folder_paths("loras")])
+    get_m = lambda: [*(f"{c}|ckpt" for c in folder_paths.get_filename_list("checkpoints")), *(f"{u}|unet" for u in folder_paths.get_filename_list("diffusion_models"))]
+    state = TavernSocketState(lambda: f"http://127.0.0.1:{getattr(prompt_server, 'port', None) or 8188}", Path(folder_paths.get_input_directory()), Path(folder_paths.get_user_directory()), lambda: list(folder_paths.get_filename_list("loras")), lambda: list(folder_paths.get_filename_list("vae")), lambda: [Path(p) for p in folder_paths.get_folder_paths("loras")], get_m)
     handler = create_tavern_handler(state)
     for r in ("/tavern/t/{token}/{subpath:.*}", "/tavern/t/{token}", "/tavern/{subpath:.*}", "/tavern"): prompt_server.app.router.add_route("*", r, handler)
     return state

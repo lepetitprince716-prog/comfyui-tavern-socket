@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "comfyui-tavern-socket"
-version = "1.0.0"
-description = "Zero-daemon, zero-frontend-JS ComfyUI custom node exposing SillyTavern-compatible /tavern endpoints with Live Canvas, PNG presets, and structural dynamic LoRA chaining."
+version = "1.1.0"
+description = "Zero-daemon, zero-frontend-JS ComfyUI custom node exposing SillyTavern-compatible /tavern endpoints with multi-architecture starter presets, safe model weight override, Live Canvas, and structural dynamic LoRA chaining."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"

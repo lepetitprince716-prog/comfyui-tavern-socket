@@ -12,7 +12,7 @@ class TavernSocketBridge:
     CATEGORY, RETURN_TYPES, FUNCTION = "tavern", ("STRING",), "execute"
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:
-        return {"required": {"prompt": ("STRING", _ML), "negative_prompt": ("STRING", _ML), "preset": ("STRING", {"default": "00_Live_Canvas.preset"}), "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF}), "width": ("INT", {"default": 832, "min": 64, "max": 4096, "step": 16}), "height": ("INT", {"default": 1216, "min": 64, "max": 4096, "step": 16})}, "optional": {"char_avatar": ("STRING", {"default": ""}), "user_avatar": ("STRING", {"default": ""}), "char_key": ("STRING", {"default": ""}), "extra_loras": ("STRING", {"default": "[]"}), "prompt_mode": _MODES, "resolution_mode": (["preset", "landscape", "st_override"], {"default": "preset"})}}
+        return {"required": {"prompt": ("STRING", _ML), "negative_prompt": ("STRING", _ML), "preset": ("STRING", {"default": "00_Live_Canvas.preset"}), "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF}), "width": ("INT", {"default": 832, "min": 64, "max": 4096, "step": 16}), "height": ("INT", {"default": 1216, "min": 64, "max": 4096, "step": 16})}, "optional": {"char_avatar": ("STRING", {"default": ""}), "user_avatar": ("STRING", {"default": ""}), "char_key": ("STRING", {"default": ""}), "extra_loras": ("STRING", {"default": "[]"}), "model_override": ("STRING", {"default": ""}), "prompt_mode": _MODES, "resolution_mode": (["preset", "landscape", "st_override"], {"default": "preset"})}}
     def execute(self, **_: Any) -> tuple[str]: return ("TavernSocketBridge is intercepted by /tavern/prompt.",)
 
 class TavernPinRef:

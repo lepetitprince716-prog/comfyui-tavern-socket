@@ -128,6 +128,7 @@ class TestRoutesAsync(unittest.IsolatedAsyncioTestCase):
             get_loras=lambda: ["Anima\\clean_line.safetensors", "4x_foolhardy_Remacri.pth"],
             get_vaes=lambda: ["ae.safetensors"],
             lora_roots=lambda: [self.lora_dir],
+            get_models=lambda: ["base.safetensors|ckpt", "hassaku.safetensors|ckpt", "anima.safetensors|unet"],
         )
         self.dummy_port = self.up_server.port
         self.state.submitted_ids.append("tavern-job-1")
@@ -156,6 +157,23 @@ class TestRoutesAsync(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lresp.status, 200)
         loras = (await lresp.json())["VAELoader"]["input"]["required"]["vae_name"][0]
         self.assertEqual(loras, ["Anima\\clean_line.safetensors|clean lineart,sharp eyes"])
+
+        mresp = await self.client.get(f"/tavern/t/{self.state.token}/models/object_info")
+        self.assertEqual(mresp.status, 200)
+        models = (await mresp.json())["VAELoader"]["input"]["required"]["vae_name"][0]
+        self.assertIn("hassaku.safetensors|ckpt", models)
+
+        # Fallback to bundled presets when user input/tavern_presets is empty
+        empty_state = TavernSocketState("http://127.0.0.1:8188", self.user_dir / "empty_in", self.user_dir, lambda: [], lambda: [])
+        self.assertGreaterEqual(len(empty_state.list_presets()), 9)
+
+        ov_wf = {"1": {"class_type": "TavernSocketBridge", "inputs": {"prompt": "1girl", "negative_prompt": "", "preset": "01_Anime.json", "model_override": "ckpt:hassaku.safetensors", "seed": 5}}}
+        ov_ok = await self.client.post("/tavern/prompt", json={"prompt": json.dumps(ov_wf)})
+        self.assertEqual(ov_ok.status, 200)
+        self.assertEqual(self.last_submitted_prompt["prompt"]["1"]["inputs"]["ckpt_name"], "hassaku.safetensors")  # type: ignore[index]
+
+        ov_bad = await self.client.post("/tavern/prompt", json={"prompt": json.dumps({"1": {"class_type": "TavernSocketBridge", "inputs": {"prompt": "1girl", "negative_prompt": "", "preset": "01_Anime.json", "model_override": "unet:anima.safetensors", "seed": 5}}})})
+        self.assertEqual(ov_bad.status, 400)
 
         bad_tok = await self.client.get("/tavern/t/wrong/object_info")
         self.assertEqual(bad_tok.status, 403)

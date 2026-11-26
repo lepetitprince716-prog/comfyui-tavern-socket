@@ -17,8 +17,7 @@ def _norm_graph(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for k, node in raw.items():
         if isinstance(node, dict) and "class_type" in node:
-            cloned = copy.deepcopy(node)
-            ins = cloned.setdefault("inputs", {})
+            cloned = copy.deepcopy(node); ins = cloned.setdefault("inputs", {})
             for ik, iv in list(ins.items()):
                 if _is_link(iv): ins[ik] = [str(iv[0]), int(iv[1])]
             out[str(k)] = cloned
@@ -28,8 +27,7 @@ def _backward_closure(graph: dict[str, dict[str, Any]], start_ids: list[str]) ->
     seen, stack = set(), [s for s in start_ids if s in graph and not _is_excluded(graph[s])]
     while stack:
         if (nid := stack.pop()) not in seen:
-            seen.add(nid)
-            stack.extend(iv[0] for iv in graph[nid].get("inputs", {}).values() if _is_link(iv) and iv[0] in graph and not _is_excluded(graph[iv[0]]))
+            seen.add(nid); stack.extend(iv[0] for iv in graph[nid].get("inputs", {}).values() if _is_link(iv) and iv[0] in graph and not _is_excluded(graph[iv[0]]))
     return seen
 
 def select_live_canvas_graph(history: dict[str, Any]) -> dict[str, Any] | None:
@@ -88,11 +86,19 @@ def assert_consistent(before: dict[str, dict[str, Any]], after: dict[str, dict[s
     if any(ins not in reach for ins in inserted_ids) or any(after.get(ex, {}).get("inputs") != before.get(ex, {}).get("inputs") for ex in excluded_ids):
         raise BindError("图拓扑一致性校验失败：LoRA 未可达或下游细修节点被修改")
 
-def bind_workflow(raw_graph: dict[str, Any], prompt: str, negative_prompt: str = "", seed: int | None = None, width: int | None = None, height: int | None = None, resolution_mode: str = "preset", prompt_mode: str = "append_after_prefix", preset_prefix: str = "", avatar_rel_path: str = "", extra_loras: list[dict[str, Any]] | str | None = None, available_loras: set[str] | None = None, lora_clip_mode: str = "auto") -> dict[str, dict[str, Any]]:
+def bind_workflow(raw_graph: dict[str, Any], prompt: str, negative_prompt: str = "", seed: int | None = None, width: int | None = None, height: int | None = None, resolution_mode: str = "preset", prompt_mode: str = "append_after_prefix", preset_prefix: str = "", avatar_rel_path: str = "", extra_loras: list[dict[str, Any]] | str | None = None, available_loras: set[str] | None = None, lora_clip_mode: str = "auto", model_override: str = "", available_models: set[str] | None = None) -> dict[str, dict[str, Any]]:
     before = _norm_graph(raw_graph)
     graph, sampler_id = copy.deepcopy(before), _find_primary_sampler(before)
     reachable = _backward_closure(graph, [sampler_id])
     excluded_ids = {nid for nid, n in before.items() if nid not in reachable and _is_excluded(n)}
+    if mraw := (model_override or "").strip():
+        mkind, mname = mraw.split(":", 1) if mraw.startswith(("ckpt:", "unet:")) else ("", mraw)
+        if available_models is not None and mname not in available_models and f"{mkind}:{mname}" not in available_models: raise BindError(f"本机未找到请求的底模文件：{mname}")
+        loaders = [(nid, graph[nid].get("class_type")) for nid in sorted(reachable) if graph[nid].get("class_type") in ("CheckpointLoaderSimple", "UNETLoader")]
+        if not loaders: raise BindError("当前预设不包含可覆盖的 CheckpointLoaderSimple 或 UNETLoader 节点")
+        for lid, ltype in loaders:
+            if (mkind == "ckpt" and ltype != "CheckpointLoaderSimple") or (mkind == "unet" and ltype != "UNETLoader"): raise BindError(f"底模类型({mkind})与当前预设加载器({ltype})不匹配，请先切换对应架构预设")
+            graph[lid]["inputs"]["ckpt_name" if ltype == "CheckpointLoaderSimple" else "unet_name"] = mname
     eff_pos = f"{preset_prefix.strip().rstrip(',')}, {prompt.strip()}".strip(", ") if preset_prefix.strip() else prompt.strip()
     p_slots = [nid for nid, n in graph.items() if n.get("class_type") == "TavernPromptSlot"]
     n_slots = [nid for nid, n in graph.items() if n.get("class_type") == "TavernNegativeSlot"]

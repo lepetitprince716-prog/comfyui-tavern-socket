@@ -9,7 +9,8 @@
 ## 核心特性
 
 - **Live Canvas 活体跟画布（`00_Live_Canvas.preset`）**：无需导出或手改 API JSON——你在 ComfyUI 网页上刚跑通什么工作流（SDXL / Illustrious / Flux / Anima / 子图），酒馆出图就自动沿用那张画布，内置双标记防自污染与重启缓存。
-- **拖入 `.png` / `.json` 即成预设**：把任意带工作流元数据的 ComfyUI 成图 `.png` 或 API `.json` 丢进 `ComfyUI/input/tavern_presets/`，立刻出现在酒馆预设下拉列表中（支持同名 `<stem>.prefix.txt` 固定画风起手词）。
+- **内置 9 套跨代架构开箱预设 + 拖入 `.png` / `.json` 自定义预设**：`presets/` 自带 **Anima（极速 Turbo / 高清 HD）**、**SDXL Illustrious (`eps`)**、**NoobAI (`v-pred` + ZSNR)**、**Pony V6**、**MOSS-Image (`int8`)**、**Krea-2 Turbo**、**Qwen-Image 2.1** 与 **Flux.1 Dev FP8** 标准工作流模板（自动匹配同名 `.prefix.txt` 起手词）；也可随时往 `ComfyUI/input/tavern_presets/` 放入自定义预设。
+- **同架构底模权重一键热覆盖（`model_override`）**：通过 `/tavern/models/object_info` 自动枚举本机全部 `checkpoints` 与 `diffusion_models`，在酒馆面板直接搜索切换同架构下的任意底模文件，无需为每颗模型重复存 JSON（自带 `ckpt` / `unet` 加载器防呆拦截，绝不跨架构混插出噪点）。
 - **默认锁死原画布分辨率 + 空镜自动横屏**：默认保留预设原生 Latent 尺寸（完整识别 `EmptyLatentImage`、`EmptySD3LatentImage`、`EmptyFlux2LatentImage`），彻底杜绝原版酒馆默认 `512×512` 毁图；收到空镜背景指令时自动按等面积翻转为 `16:9` 横屏。
 - **纯结构化动态 LoRA 插链**：按真实图拓扑自动决策——仅当根加载器为 `CheckpointLoaderSimple` 且含有效 CLIP 权重时串接 `LoraLoader`，其余 `UNETLoader` / `CLIPLoader` / `BasicGuider` 等现代架构一律串接 `LoraLoaderModelOnly`，并通过 `assert_consistent` 拓扑不变量校验，绝不污染下游 `FaceDetailer` 等细修分支。
 - **零 CORS 本机 LoRA 检索与 `ref.png` 定妆参考脸**：复用酒馆原生 `/api/sd/comfy/vaes` 通道返回过滤 `.pth` 后的纯净 LoRA 列表与触发词；支持 `TavernPinRef` 后台线程验图重编码（上限 `15 MB` / `16 MP`）并原子写入 `input/tavern_chars/<sha8>/ref.png`。
