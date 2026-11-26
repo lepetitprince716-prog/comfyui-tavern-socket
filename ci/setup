@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+scratch="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+PIP_CACHE_DIR="$scratch/mono-ci-cache/pip"
+export PIP_CACHE_DIR
+export PIP_DISABLE_PIP_VERSION_CHECK=1
+export PIP_NO_INPUT=1
+
+mkdir -p "$PIP_CACHE_DIR"
+work="$(mktemp -d "$scratch/tavern-socket-ci.XXXXXX")"
+python3 -m venv "$work/venv"
+python="$work/venv/bin/python"
+"$python" -m pip install --quiet "aiohttp>=3.9,<4" "Pillow>=10,<12"
+
+if [ -n "${GITHUB_ENV:-}" ]; then
+  echo "TAVERN_SOCKET_PYTHON=$python" >> "$GITHUB_ENV"
+else
+  echo "TAVERN_SOCKET_PYTHON=$python"
+fi

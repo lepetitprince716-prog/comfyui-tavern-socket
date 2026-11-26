@@ -1,0 +1,12 @@
+name = "civitai-tavern-socket"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+MAX_BUZZ_PER_IMAGE = "25"
+CIVITAI_DEFAULT_MODEL = "urn:air:sdxl:checkpoint:civitai:827184@2514310"
+CIVITAI_BASE_MODELS = "urn:air:sdxl:checkpoint:civitai:827184@2514310"
+CIVITAI_LORA_CATALOG_JSON = "[]"
+# Secrets set via `wrangler secret put`:
+# - CIVITAI_API_TOKEN
+# - TAVERN_WORKER_TOKEN

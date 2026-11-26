@@ -1,0 +1,19 @@
+{
+  "1": {
+    "class_type": "TavernSocketBridge",
+    "inputs": {
+      "prompt": "%prompt%",
+      "negative_prompt": "%negative_prompt%",
+      "preset": "%model%",
+      "seed": "%seed%",
+      "width": "%width%",
+      "height": "%height%",
+      "char_avatar": "%char_avatar%",
+      "user_avatar": "%user_avatar%",
+      "char_key": "",
+      "extra_loras": [],
+      "prompt_mode": "append_after_prefix",
+      "resolution_mode": "preset"
+    }
+  }
+}

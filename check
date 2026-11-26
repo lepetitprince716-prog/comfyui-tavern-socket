@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+
+py="${TAVERN_SOCKET_PYTHON:-python3}"
+if ! "$py" -c "import aiohttp, PIL" >/dev/null 2>&1; then
+  if [ "${CI:-}" = "true" ]; then
+    echo "check: TAVERN_SOCKET_PYTHON ($py) cannot import aiohttp and PIL; run ci/setup first" >&2
+    exit 1
+  fi
+  venv_dir="${TMPDIR:-/tmp}/tavern-socket-check-venv"
+  if [ ! -x "$venv_dir/bin/python" ] || ! "$venv_dir/bin/python" -c "import aiohttp, PIL" >/dev/null 2>&1; then
+    if command -v uv >/dev/null 2>&1; then
+      uv venv --quiet "$venv_dir"
+      uv pip install --quiet --python "$venv_dir/bin/python" "aiohttp>=3.9,<4" "Pillow>=10,<12"
+    else
+      python3 -m venv "$venv_dir"
+      "$venv_dir/bin/python" -m pip install --quiet "aiohttp>=3.9,<4" "Pillow>=10,<12"
+    fi
+  fi
+  py="$venv_dir/bin/python"
+fi
+
+"$py" -m unittest discover -s tests -v
+node --test cloud-civitai-worker/test_worker.mjs
